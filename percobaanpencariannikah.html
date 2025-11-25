@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aplikasi Pencarian Jadwal Nikah</title>
+  <style>
+    html, body {max-width: 100%; overflow-x: hidden;}
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      background-color: #006400;
+      color: #333;
+      text-align: center;
+    }
+    input, select, button {
+      padding: 8px; font-size: 16px; margin: 4px; border-radius: 4px;
+    }
+    input, select {border: 1px solid #ccc;}
+    button {cursor: pointer; font-weight: bold; transition: all 0.2s;}
+    .btn-primary {background-color: white; color: #004d00; border: 2px solid #004d00;}
+    .btn-primary:hover {background-color: #004d00; color: white;}
+    .btn-reset {background-color: #b30000; color: white; border: 2px solid #800000;}
+    .btn-reset:hover {background-color: #ff0000;}
+    #results {
+      display: none; margin: 30px auto 0 auto; width: 95%;
+      max-height: 600px; overflow-x: auto; overflow-y: auto;
+      border: 1px solid #ccc; background: white;
+      box-shadow: 0 0 5px rgba(0,0,0,0.1); text-align: left;
+    }
+    table {min-width: 100%; border-collapse: collapse; table-layout: auto;}
+    th, td {padding: 8px; border: 1px solid #ccc; text-align: left; color: black; white-space: nowrap;}
+    th {background-color: #004d00; color: white; position: sticky; top: 0; z-index: 1;}
+    h2 {color: white;}
+    #totalCount {margin-top: 10px; color: white; font-weight: bold;}
+  </style>
+</head>
+<body>
+  <h2>📋 Aplikasi Pencarian Jadwal Nikah</h2>
+
+  <div>
+    <input type="text" id="searchInput" placeholder="Cari data..." />
+    <button class="btn-primary" onclick="search()">Cari</button>
+  </div>
+
+  <div>
+    <select id="filterBulan">
+      <option value="">Pilih Bulan</option>
+      <option value="01">Januari</option><option value="02">Februari</option>
+      <option value="03">Maret</option><option value="04">April</option>
+      <option value="05">Mei</option><option value="06">Juni</option>
+      <option value="07">Juli</option><option value="08">Agustus</option>
+      <option value="09">September</option><option value="10">Oktober</option>
+      <option value="11">November</option><option value="12">Desember</option>
+    </select>
+
+    <select id="filterTahun">
+      <option value="">Pilih Tahun</option>
+      <option value="2025">2025</option>
+      <option value="2026">2026</option>
+    </select>
+
+    <button class="btn-primary" onclick="filterData()">Filter</button>
+    <button class="btn-reset" onclick="resetFilter()">Reset</button>
+  </div>
+
+  <div id="totalCount"></div>
+  <div id="results"></div>
+
+  <script>
+    const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyq_XPuhpExmpMH3aeNIJnenepK27Uilw-mwPrwbNF25WojFoFG-TNitFsUSBef8ts/exec';
+    let allData = [];
+
+    async function loadAllData() {
+      try {
+        const res = await fetch(WEB_APP_URL);
+        if (!res.ok) throw new Error('Network error');
+        allData = await res.json();
+      } catch (e) {
+        document.getElementById('results').innerText = 'Gagal memuat data.';
+      }
+    }
+
+    // Normalisasi potongan nama bulan → angka bulan
+    function getBulanKode(query) {
+      query = query.toLowerCase().trim();
+      if (query.startsWith("j")) {
+        if (query.includes("an")) return "01"; // jan
+        if (query.includes("ul") && query.includes("i")) return "07"; // juli
+        if (query.includes("un")) return "06"; // juni
+      }
+      if (query.startsWith("f")) return "02";
+      if (query.startsWith("m")) return query.includes("ar") ? "03" : "05";
+      if (query.startsWith("a")) return query.includes("gu") ? "08" : "04";
+      if (query.startsWith("s")) return "09";
+      if (query.startsWith("o") || query.startsWith("ok")) return "10";
+      if (query.startsWith("n")) return "11";
+      if (query.startsWith("d")) return "12";
+      return "";
+    }
+
+    function parseTanggalData(tgl) {
+      if (!tgl) return {day:'', month:'', year:''};
+      tgl = tgl.toLowerCase().trim();
+
+      const regexNum = /(\d{1,2})[\/\-](\d{1,2})([\/\-](\d{2,4}))?/;
+      const matchNum = tgl.match(regexNum);
+      if (matchNum) {
+        const day = matchNum[1].padStart(2, '0');
+        const month = matchNum[2].padStart(2, '0');
+        let year = matchNum[4] || '';
+        if (year.length === 2) year = '20' + year;
+        return {day, month, year};
+      }
+
+      const regexText = /(\d{1,2})\s*([a-z]+)\s*(\d{4})?/;
+      const matchText = tgl.match(regexText);
+      if (matchText) {
+        const day = matchText[1].padStart(2, '0');
+        const month = getBulanKode(matchText[2]) || '';
+        const year = matchText[3] || '';
+        return {day, month, year};
+      }
+
+      return {day:'', month:'', year:''};
+    }
+
+    function cocokTanggal(tanggalStr, query) {
+      if (!tanggalStr) return false;
+      query = query.toLowerCase().trim();
+      tanggalStr = tanggalStr.toLowerCase();
+
+      const tgl = parseTanggalData(tanggalStr);
+      const { day, month, year } = tgl;
+
+      // format angka saja
+      if (/^\d{1,2}$/.test(query)) {
+        return day === query.padStart(2, '0');
+      }
+
+      // format "5 ok" atau "5 okt"
+      const combo = query.match(/(\d{1,2})\s*([a-z]+)/);
+      if (combo) {
+        const qDay = combo[1].padStart(2, '0');
+        const qMonth = getBulanKode(combo[2]);
+        return qDay === day && qMonth === month;
+      }
+
+      // format lengkap
+      const regexFull = /(\d{1,2})[\/\-\s](\d{1,2}|[a-z]+)[\/\-\s]?(\d{4})?/;
+      const full = query.match(regexFull);
+      if (full) {
+        const qDay = full[1].padStart(2, '0');
+        let qMonth = full[2];
+        if (isNaN(qMonth)) qMonth = getBulanKode(qMonth);
+        else qMonth = qMonth.padStart(2, '0');
+        const qYear = full[3] || '';
+        return (
+          qDay === day &&
+          (!qMonth || qMonth === month) &&
+          (!qYear || qYear === year)
+        );
+      }
+
+      // hanya bulan
+      const qMonthOnly = getBulanKode(query);
+      if (qMonthOnly) return month === qMonthOnly;
+
+      // tahun saja
+      if (/^\d{4}$/.test(query)) return year === query;
+
+      return false;
+    }
+
+    function search() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const resultsDiv = document.getElementById('results');
+      const totalDiv = document.getElementById('totalCount');
+
+      if (!q) {
+        resultsDiv.style.display = 'none';
+        resultsDiv.innerHTML = '';
+        totalDiv.innerHTML = '';
+        return;
+      }
+
+      resultsDiv.style.display = 'block';
+      resultsDiv.innerText = 'Memuat data...';
+
+      const headerRow = allData[0] || [];
+      const tanggalIndex = headerRow.findIndex(h => h.toLowerCase().includes('tanggal'));
+
+      const filtered = allData.filter((row, idx) => {
+        if (idx === 0) return true;
+        if (tanggalIndex !== -1 && cocokTanggal(row[tanggalIndex], q)) return true;
+        return row.some(cell => String(cell).toLowerCase().includes(q));
+      });
+
+      if (filtered.length <= 1) {
+        resultsDiv.innerText = 'Data tidak ditemukan.';
+        totalDiv.innerHTML = '';
+      } else {
+        displayResults(filtered);
+        totalDiv.innerHTML = `Menampilkan <span style="color:yellow">${filtered.length - 1}</span> hasil pencarian.`;
+      }
+    }
+
+    function filterData() {
+      const bulan = document.getElementById('filterBulan').value;
+      const tahun = document.getElementById('filterTahun').value;
+      const resultsDiv = document.getElementById('results');
+      const totalDiv = document.getElementById('totalCount');
+
+      resultsDiv.style.display = 'block';
+      resultsDiv.innerText = 'Memuat data...';
+
+      const headerRow = allData[0] || [];
+      const tanggalIndex = headerRow.findIndex(h => h.toLowerCase().includes('tanggal'));
+
+      const filtered = allData.filter((row, idx) => {
+        if (idx === 0) return true;
+        if (tanggalIndex === -1) return false;
+
+        const tgl = parseTanggalData(row[tanggalIndex]);
+        if (bulan && tgl.month !== bulan) return false;
+        if (tahun && tgl.year !== tahun) return false;
+        return true;
+      });
+
+      if (filtered.length <= 1) {
+        resultsDiv.innerText = 'Data tidak ditemukan.';
+        totalDiv.innerHTML = '';
+      } else {
+        displayResults(filtered);
+        totalDiv.innerHTML = `Menampilkan <span style="color:yellow">${filtered.length - 1}</span> data hasil filter.`;
+      }
+    }
+
+    function resetFilter() {
+      document.getElementById('filterBulan').value = '';
+      document.getElementById('filterTahun').value = '';
+      document.getElementById('searchInput').value = '';
+      const r = document.getElementById('results');
+      const totalDiv = document.getElementById('totalCount');
+      r.style.display = 'none'; r.innerHTML = ''; totalDiv.innerHTML = '';
+    }
+
+    function displayResults(data) {
+      const header = data[0];
+      let html = '<table><thead><tr><th>No</th>';
+      header.forEach(h => html += `<th>${h}</th>`);
+      html += '</tr></thead><tbody>';
+      for (let i = 1; i < data.length; i++) {
+        html += `<tr><td>${i}</td>`;
+        data[i].forEach(c => html += `<td>${c}</td>`);
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      document.getElementById('results').innerHTML = html;
+    }
+
+    window.onload = async () => {
+      await loadAllData();
+      document.getElementById('searchInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') search();
+      });
+    };
+  </script>
+</body>
+</html>
